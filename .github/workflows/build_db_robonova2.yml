@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-robonova2:
-    name: Build db-robonova2-s3 (ESP-IDF v5.5)
+    name: Build db-robonova2-s3-mini-4m (ESP32-S3 SuperMini 4MB/2MB Quad PSRAM)
     runs-on: ubuntu-latest
     container:
       image: espressif/idf:release-v5.5
@@ -20,17 +20,17 @@ jobs:
       - name: Checkout Source Code
         uses: actions/checkout@v4
 
-      - name: Compile & Merge Binary (0x0) for ESP32-S3 N16R8
+      - name: Compile & Merge Binary (0x0) for ESP32-S3 SuperMini 4MB
         shell: bash
         run: |
           set -o pipefail
           git config --global --add safe.directory '*'
           source $IDF_PATH/export.sh
-          python scripts/release.py db-robonova2-s3 --name db-robonova2-s3 2>&1 | tee build_full.log
-          grep -E "WAKE_WORD|SR_MN|SR_WN" sdkconfig || true
-          cp build/merged-binary.bin build/firmware_db_robonova2_s3_0x0.bin
-          cp build/xiaozhi_vn.bin build/app_only_db_robonova2_s3_0x20000.bin
-          ls -lh build/firmware_db_robonova2_s3_0x0.bin build/app_only_db_robonova2_s3_0x20000.bin releases/
+          python scripts/release.py db-robonova2-s3 --name db-robonova2-s3-mini-4m 2>&1 | tee build_full.log
+          grep -E "FLASHSIZE|SPIRAM_MODE|WAKE_WORD|SR_MN|SR_WN" sdkconfig || true
+          cp build/merged-binary.bin build/firmware_s3_supermini_4m_robonova2_0x0.bin
+          cp build/xiaozhi_vn.bin build/app_only_s3_supermini_4m_0x10000.bin
+          ls -lh build/firmware_s3_supermini_4m_robonova2_0x0.bin build/app_only_s3_supermini_4m_0x10000.bin releases/
 
       - name: Upload Build Log on Failure
         if: failure()
@@ -46,27 +46,28 @@ jobs:
       - name: Upload Firmware Artifact (.bin at 0x0)
         uses: actions/upload-artifact@v4
         with:
-          name: firmware_db_robonova2_s3_0x0
+          name: firmware_s3_supermini_4m_robonova2_0x0
           path: |
-            build/firmware_db_robonova2_s3_0x0.bin
+            build/firmware_s3_supermini_4m_robonova2_0x0.bin
+            build/app_only_s3_supermini_4m_0x10000.bin
             releases/*.zip
           if-no-files-found: error
 
       - name: Publish Direct .bin to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.3.6-xh-s3e
-          name: "SparkleIoT XH-S3E-AI Robonova2 v2.3.6 (Male+Female Hi Mina Phoneme Coverage + Static IP)"
+          tag_name: v2.4.0-s3mini-4m
+          name: "ESP32-S3 SuperMini 4MB Robonova2 v2.4.0 (INMP441 + MAX98357A + Wake: Hi ESP + DHCP)"
           body: |
-            Firmware AI Tiếng Việt dành riêng cho **DB-Robonova2 ESP32-S3 (N16R8)**:
-            - Đầy đủ 63 động tác gốc `K1`–`K68` qua UART `9600 bps` (`TX=GPIO42`, `RX=GPIO41`)
-            - Web Control + WebSocket thời gian thực tại `http://<IP>:8080`
-            - Hỗ trợ màn hình `1.54" ST7789 240x240` (không gắn màn vẫn chạy bình thường)
-            - Nhạc trực tuyến, Đài Radio VOV, chế độ vừa hát vừa nhảy & cảm biến Mắt Siêu Âm + Chân `10-NK`
-            - **Cách nạp:** Tải file `firmware_db_robonova2_s3_0x0.bin` bên dưới và nạp tại địa chỉ **`0x0`** trên https://tienhuyiot.github.io/esp_web_flasher/
+            Firmware AI Tiếng Việt cho **ESP32-S3 SuperMini (4MB Flash / 2MB Quad PSRAM)**:
+            - Khớp 100% chân hàn: Mic `INMP441` (`WS=4, SCK=5, SD=6, L/R=GND`), Loa `MAX98357A` (`DIN=7, BCLK=15, LRC=16`)
+            - UART Robot `SUPER-M V6.1`: `TX=GPIO43` (`9600 bps`), 63 động tác `K1..K68` + tự hành 3 dây `K69/K70/K71`
+            - Đánh thức giọng nói: **`"Hi, ESP"`** (WakeNet9 tối ưu cho 4MB Flash)
+            - Mặc định **DHCP tự động** (đổi sang IP tĩnh được trực tiếp trên Web `:8080`)
+            - **Cách nạp:** Nạp file `firmware_s3_supermini_4m_robonova2_0x0.bin` tại địa chỉ **`0x00000`**.
           files: |
-            build/firmware_db_robonova2_s3_0x0.bin
-            build/app_only_db_robonova2_s3_0x20000.bin
+            build/firmware_s3_supermini_4m_robonova2_0x0.bin
+            build/app_only_s3_supermini_4m_0x10000.bin
             releases/*.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

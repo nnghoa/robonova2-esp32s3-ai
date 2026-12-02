@@ -29,7 +29,12 @@ void ApplyStaNetworkConfig(bool dns_only = false) {
     }
 
     Settings netcfg("netcfg", false);
-    int use_static = netcfg.GetInt("use_static", 1);
+#if CONFIG_ESPTOOLPY_FLASHSIZE_4MB
+    int default_static = 0;  // ESP32-S3 SuperMini 4MB: mặc định DHCP dùng mọi Wi-Fi (đổi IP tĩnh được trên Web :8080)
+#else
+    int default_static = 1;
+#endif
+    int use_static = netcfg.GetInt("use_static", default_static);
     if (use_static == 0) {
         if (!dns_only) {
             esp_netif_dhcpc_start(sta_netif);
