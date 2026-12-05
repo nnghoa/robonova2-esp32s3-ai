@@ -8,6 +8,7 @@
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <memory>
 #include <esp_network.h>
 #include <esp_log.h>
 
@@ -132,9 +133,14 @@ void WifiBoard::EnterWifiConfigMode() {
     audio_wifi_config::ReceiveWifiCredentialsFromAudio(&application, &wifi_ap, display, channel);
     #endif
     
-    // Wait forever until reset after configuration
+    // Wait forever until reset after configuration (nhắc lại qua loa mỗi 35s nếu đang ở chế độ chờ cấu hình Wi-Fi không màn hình)
+    int remind_ticks = 0;
     while (true) {
-        vTaskDelay(pdMS_TO_TICKS(10000));
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        remind_ticks++;
+        if (remind_ticks % 7 == 0 && application.GetDeviceState() == kDeviceStateWifiConfiguring) {
+            application.PlaySound(Lang::Sounds::OGG_WIFICONFIG);
+        }
     }
 }
 
@@ -155,17 +161,26 @@ void WifiBoard::StartNetwork() {
     }
 
     auto& wifi_station = WifiStation::GetInstance();
-    wifi_station.OnScanBegin([this]() {
+    auto announced_connecting = std::make_shared<bool>(false);
+    wifi_station.OnScanBegin([this, announced_connecting]() {
         auto display = Board::GetInstance().GetDisplay();
         display->ShowNotification(Lang::Strings::SCANNING_WIFI, 30000);
+        if (!(*announced_connecting)) {
+            *announced_connecting = true;
+            Application::GetInstance().PlaySound(Lang::Sounds::OGG_WIFI_CONNECTING);
+        }
     });
-    wifi_station.OnConnect([this](const std::string& ssid) {
+    wifi_station.OnConnect([this, announced_connecting](const std::string& ssid) {
         ApplyStaNetworkConfig(false);
         auto display = Board::GetInstance().GetDisplay();
         std::string notification = Lang::Strings::CONNECT_TO;
         notification += ssid;
         notification += "...";
         display->ShowNotification(notification.c_str(), 30000);
+        if (!(*announced_connecting)) {
+            *announced_connecting = true;
+            Application::GetInstance().PlaySound(Lang::Sounds::OGG_WIFI_CONNECTING);
+        }
     });
     wifi_station.OnConnected([this](const std::string& ssid) {
         ApplyStaNetworkConfig(true);
@@ -173,6 +188,7 @@ void WifiBoard::StartNetwork() {
         std::string notification = Lang::Strings::CONNECTED_TO;
         notification += ssid;
         display->ShowNotification(notification.c_str(), 30000);
+        Application::GetInstance().PlaySound(Lang::Sounds::OGG_WIFI_CONNECTED);
         
         // Debug log: Print IP address when WiFi connected
         std::string ip_address = WifiStation::GetInstance().GetIpAddress();

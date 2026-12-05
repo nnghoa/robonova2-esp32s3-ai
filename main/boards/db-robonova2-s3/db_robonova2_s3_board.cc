@@ -146,12 +146,19 @@ private:
             app.ToggleChatState();
         });
 
-        // - Bấm đúp 2 lần: Dừng khẩn cấp robot (gửi K70) & hiện địa chỉ Web :8080 lên OLED
+        // - Bấm đúp 2 lần: Dừng khẩn cấp robot (gửi K70) + Đọc to địa chỉ IP qua loa (và hiện lên OLED nếu có)
         boot_button_.OnDoubleClick([this]() {
             RobonovaController::GetInstance().StopAll(false);
             std::string ip = WifiStation::GetInstance().GetIpAddress();
-            if (!ip.empty() && display_ != nullptr) {
-                display_->ShowNotification(ip + ":" + std::to_string(ROBONOVA_WEB_PORT), 6000);
+            if (!ip.empty()) {
+                if (display_ != nullptr) {
+                    display_->ShowNotification(ip + ":" + std::to_string(ROBONOVA_WEB_PORT), 6000);
+                }
+                Application::GetInstance().Schedule([ip]() {
+                    Application::GetInstance().SpeakIpAddress(ip);
+                });
+            } else {
+                Application::GetInstance().PlaySound(Lang::Sounds::OGG_WIFICONFIG);
             }
         });
 

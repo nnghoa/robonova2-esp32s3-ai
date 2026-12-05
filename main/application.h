@@ -66,6 +66,7 @@ public:
     // 新增：接收外部音频数据（如音乐播放）
     void AddAudioData(AudioStreamPacket&& packet);
     void PlaySound(const std::string_view& sound);
+    void SpeakIpAddress(const std::string& ip);
     AudioService& GetAudioService() { return audio_service_; }
 	Esp32Music* GetMusic() { return music_; }
 	Esp32Radio* GetRadio() { return radio_; }

@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 jobs:
-  build-robonova2:
+  build-s3mini-4m:
     name: Build db-robonova2-s3-mini-4m (ESP32-S3 SuperMini 4MB/2MB Quad PSRAM)
     runs-on: ubuntu-latest
     container:
@@ -26,11 +26,11 @@ jobs:
           set -o pipefail
           git config --global --add safe.directory '*'
           source $IDF_PATH/export.sh
-          python scripts/release.py db-robonova2-s3 --name db-robonova2-s3-mini-4m 2>&1 | tee build_full.log
+          python scripts/release.py db-robonova2-s3 --name db-robonova2-s3-mini-4m 2>&1 | tee build_s3mini_4m.log
           grep -E "FLASHSIZE|SPIRAM_MODE|WAKE_WORD|SR_MN|SR_WN" sdkconfig || true
-          cp build/merged-binary.bin build/firmware_s3_supermini_4m_robonova2_0x0.bin
-          cp build/xiaozhi_vn.bin build/app_only_s3_supermini_4m_0x10000.bin
-          ls -lh build/firmware_s3_supermini_4m_robonova2_0x0.bin build/app_only_s3_supermini_4m_0x10000.bin releases/
+          cp build/merged-binary.bin build/firmware_s3_supermini_4m_robonova2_v2.5.0_0x0.bin
+          cp build/xiaozhi_vn.bin build/app_only_s3_supermini_4m_v2.5.0_0x10000.bin
+          ls -lh build/firmware_s3_supermini_4m_robonova2_v2.5.0_0x0.bin build/app_only_s3_supermini_4m_v2.5.0_0x10000.bin releases/
 
       - name: Upload Build Log on Failure
         if: failure()
@@ -38,36 +38,93 @@ jobs:
         with:
           tag_name: build-debug-log
           prerelease: true
-          name: "Build Debug Log"
-          files: build_full.log
+          name: "Build Debug Log (4M)"
+          files: build_s3mini_4m.log
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload Firmware Artifact (.bin at 0x0)
+      - name: Upload 4MB Firmware Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: firmware_s3_supermini_4m_robonova2_0x0
+          name: bins-s3mini-4m
           path: |
-            build/firmware_s3_supermini_4m_robonova2_0x0.bin
-            build/app_only_s3_supermini_4m_0x10000.bin
-            releases/*.zip
+            build/firmware_s3_supermini_4m_robonova2_v2.5.0_0x0.bin
+            build/app_only_s3_supermini_4m_v2.5.0_0x10000.bin
           if-no-files-found: error
 
-      - name: Publish Direct .bin to GitHub Releases
+  build-xh-s3e-16m:
+    name: Build db-robonova2-s3 (XH-S3E-AI / N16R8 16MB/8MB Octal PSRAM)
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v5.5
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Compile & Merge Binary (0x0) for XH-S3E-AI 16MB
+        shell: bash
+        run: |
+          set -o pipefail
+          git config --global --add safe.directory '*'
+          source $IDF_PATH/export.sh
+          python scripts/release.py db-robonova2-s3 --name db-robonova2-s3 2>&1 | tee build_xh_s3e_16m.log
+          grep -E "FLASHSIZE|SPIRAM_MODE|WAKE_WORD|SR_MN|SR_WN" sdkconfig || true
+          cp build/merged-binary.bin build/firmware_xh_s3e_robonova2_v2.5.0_0x0.bin
+          cp build/xiaozhi_vn.bin build/app_only_xh_s3e_v2.5.0_0x20000.bin
+          ls -lh build/firmware_xh_s3e_robonova2_v2.5.0_0x0.bin build/app_only_xh_s3e_v2.5.0_0x20000.bin releases/
+
+      - name: Upload Build Log on Failure
+        if: failure()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.4.0-s3mini-4m
-          name: "ESP32-S3 SuperMini 4MB Robonova2 v2.4.0 (INMP441 + MAX98357A + Wake: Hi ESP + DHCP)"
+          tag_name: build-debug-log
+          prerelease: true
+          name: "Build Debug Log (16M)"
+          files: build_xh_s3e_16m.log
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload 16MB Firmware Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bins-xh-s3e-16m
+          path: |
+            build/firmware_xh_s3e_robonova2_v2.5.0_0x0.bin
+            build/app_only_xh_s3e_v2.5.0_0x20000.bin
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release v2.5.0 (4MB + 16MB)
+    needs: [build-s3mini-4m, build-xh-s3e-16m]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Firmware Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List Release Binaries
+        run: ls -lh dist/
+
+      - name: Publish Release v2.5.0-voice-headless
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.5.0-voice-headless
+          name: "Robonova2 ESP32-S3 v2.5.0 (Headless Voice Status + Activation Code + IP Reader)"
           body: |
-            Firmware AI Tiếng Việt cho **ESP32-S3 SuperMini (4MB Flash / 2MB Quad PSRAM)**:
-            - Khớp 100% chân hàn: Mic `INMP441` (`WS=4, SCK=5, SD=6, L/R=GND`), Loa `MAX98357A` (`DIN=7, BCLK=15, LRC=16`)
-            - UART Robot `SUPER-M V6.1`: `TX=GPIO43` (`9600 bps`), 63 động tác `K1..K68` + tự hành 3 dây `K69/K70/K71`
-            - Đánh thức giọng nói: **`"Hi, ESP"`** (WakeNet9 tối ưu cho 4MB Flash)
-            - Mặc định **DHCP tự động** (đổi sang IP tĩnh được trực tiếp trên Web `:8080`)
-            - **Cách nạp:** Nạp file `firmware_s3_supermini_4m_robonova2_0x0.bin` tại địa chỉ **`0x00000`**.
-          files: |
-            build/firmware_s3_supermini_4m_robonova2_0x0.bin
-            build/app_only_s3_supermini_4m_0x10000.bin
-            releases/*.zip
+            Firmware AI Tiếng Việt **v2.5.0 (Headless Voice Mode - Không cần màn hình LCD/OLED)** cho Robonova2:
+            - **Đọc toàn bộ trạng thái kết nối bằng giọng nói Tiếng Việt qua loa**:
+              1. Đang quét/kết nối Wi-Fi -> *"Đang kết nối Wi-Fi"*
+              2. Đã vào Wi-Fi -> *"Đã kết nối Wi-Fi"*
+              3. Chế độ phát Wi-Fi cấu hình (`TienHuyIoT-xxxx`) -> Đọc hướng dẫn kết nối Wi-Fi & tự nhắc lại mỗi 35 giây
+              4. Mã kích hoạt 6 số Xiaozhi -> Đọc hướng dẫn + **6 chữ số kích hoạt** & tự động đọc lặp lại mỗi ~15–20 giây cho tới khi kích hoạt xong
+              5. Đã kết nối máy chủ Xiaozhi -> *"Đã kết nối máy chủ, sẵn sàng"*
+              6. Mất mạng / lỗi máy chủ -> *"Lỗi kết nối máy chủ, vui lòng kiểm tra mạng"*
+              7. **Nhấn đúp nút `BOOT` (`GPIO 0`)** (hoặc gửi `{"cmd":"speak_ip"}` trên Web `:8080`) -> Đọc to địa chỉ IP hiện tại từng số qua loa (*"Địa chỉ IP là 1 9 2 chấm 1 6 8..."*)
+            - Bao gồm đủ 2 bản phần cứng:
+              - **ESP32-S3 SuperMini (4MB Flash / 2MB Quad PSRAM)**: `firmware_s3_supermini_4m_robonova2_v2.5.0_0x0.bin` (nạp tại `0x00000`)
+              - **SparkleIoT XH-S3E-AI / N16R8 (16MB Flash / 8MB Octal PSRAM)**: `firmware_xh_s3e_robonova2_v2.5.0_0x0.bin` (nạp tại `0x00000`)
+          files: dist/*.bin
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -148,7 +148,8 @@ void Application::CheckNewVersion(Ota& ota) {
 
             char buffer[256];
             snprintf(buffer, sizeof(buffer), Lang::Strings::CHECK_NEW_VERSION_FAILED, retry_delay, ota.GetCheckVersionUrl().c_str());
-            Alert(Lang::Strings::ERROR, buffer, "cloud_slash", Lang::Sounds::OGG_EXCLAMATION);
+            Alert(Lang::Strings::ERROR, buffer, "cloud_slash",
+                  (retry_count == 1 || retry_count % 3 == 0) ? Lang::Sounds::OGG_SERVER_ERROR : Lang::Sounds::OGG_EXCLAMATION);
 
             ESP_LOGW(TAG, "Check new version failed, retry in %d seconds (%d/%d)", retry_delay, retry_count, MAX_RETRY);
             for (int i = 0; i < retry_delay; i++) {
@@ -202,6 +203,10 @@ void Application::CheckNewVersion(Ota& ota) {
             if (device_state_ == kDeviceStateIdle) {
                 break;
             }
+            // Khi lắp không màn hình (Headless): tự động đọc nhắc lại mã kích hoạt 6 số định kỳ qua loa
+            if ((i % 2 == 1) && ota.HasActivationCode()) {
+                ShowActivationCode(ota.GetActivationCode(), ota.GetActivationMessage());
+            }
         }
     }
 }
@@ -231,6 +236,38 @@ void Application::ShowActivationCode(const std::string& code, const std::string&
         auto it = std::find_if(digit_sounds.begin(), digit_sounds.end(),
             [digit](const digit_sound& ds) { return ds.digit == digit; });
         if (it != digit_sounds.end()) {
+            audio_service_.PlaySound(it->sound);
+        }
+    }
+}
+
+void Application::SpeakIpAddress(const std::string& ip) {
+    if (ip.empty()) {
+        return;
+    }
+    struct ip_char_sound {
+        char ch;
+        const std::string_view& sound;
+    };
+    static const std::array<ip_char_sound, 11> ip_sounds{{
+        ip_char_sound{'0', Lang::Sounds::OGG_0},
+        ip_char_sound{'1', Lang::Sounds::OGG_1},
+        ip_char_sound{'2', Lang::Sounds::OGG_2},
+        ip_char_sound{'3', Lang::Sounds::OGG_3},
+        ip_char_sound{'4', Lang::Sounds::OGG_4},
+        ip_char_sound{'5', Lang::Sounds::OGG_5},
+        ip_char_sound{'6', Lang::Sounds::OGG_6},
+        ip_char_sound{'7', Lang::Sounds::OGG_7},
+        ip_char_sound{'8', Lang::Sounds::OGG_8},
+        ip_char_sound{'9', Lang::Sounds::OGG_9},
+        ip_char_sound{'.', Lang::Sounds::OGG_DOT}
+    }};
+
+    audio_service_.PlaySound(Lang::Sounds::OGG_IP_PREFIX);
+    for (const char ch : ip) {
+        auto it = std::find_if(ip_sounds.begin(), ip_sounds.end(),
+            [ch](const ip_char_sound& ds) { return ds.ch == ch; });
+        if (it != ip_sounds.end()) {
             audio_service_.PlaySound(it->sound);
         }
     }
@@ -593,8 +630,8 @@ void Application::Start() {
         std::string message = std::string(Lang::Strings::VERSION) + ota.GetCurrentVersion();
         display->ShowNotification(message.c_str());
         display->SetChatMessage("system", "");
-        // Play the success sound to indicate the device is ready
-        audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);
+        // Đọc thông báo tiếng Việt xác nhận đã kết nối máy chủ Xiaozhi và sẵn sàng nghe lệnh
+        audio_service_.PlaySound(Lang::Sounds::OGG_SERVER_CONNECTED);
     }
 }
 
@@ -621,7 +658,7 @@ void Application::MainEventLoop() {
 
         if (bits & MAIN_EVENT_ERROR) {
             SetDeviceState(kDeviceStateIdle);
-            Alert(Lang::Strings::ERROR, last_error_message_.c_str(), "circle_xmark", Lang::Sounds::OGG_EXCLAMATION);
+            Alert(Lang::Strings::ERROR, last_error_message_.c_str(), "circle_xmark", Lang::Sounds::OGG_SERVER_ERROR);
         }
 
         if (bits & MAIN_EVENT_SEND_AUDIO) {

@@ -22,6 +22,7 @@
 #include "settings.h"
 #include "xh_s3e_smart_audio.h"
 #include <esp_heap_caps.h>
+#include <wifi_station.h>
 
 #define TAG "RobonovaWeb"
 
@@ -572,6 +573,13 @@ std::string RobonovaWebServer::ProcessJsonCommand(const char* json_str, size_t l
     } else if (cmd == "wake_chat") {
         cJSON_Delete(root);
         Application::GetInstance().ToggleChatState();
+        return ctrl.BuildStatusJson();
+    } else if (cmd == "speak_ip") {
+        cJSON_Delete(root);
+        std::string ip = WifiStation::GetInstance().GetIpAddress();
+        Application::GetInstance().Schedule([ip]() {
+            Application::GetInstance().SpeakIpAddress(ip);
+        });
         return ctrl.BuildStatusJson();
     } else if (cmd == "action") {
         cJSON* k_item = cJSON_GetObjectItem(root, "k");
