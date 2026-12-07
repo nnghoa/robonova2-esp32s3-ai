@@ -171,17 +171,18 @@ a{color:var(--pri);text-decoration:none}
 </div>
 
 <div class="card" style="margin-top:10px">
-  <h3><span>🌐 Cấu hình Mạng Wi-Fi (IP Tĩnh / DHCP)</span></h3>
+  <h3><span>🌐 Cấu hình Mạng Wi-Fi (Mặc định DHCP tự động / Tùy chọn IP Tĩnh)</span></h3>
   <div class="row">
-    <label class="sw"><input type="checkbox" id="chkStaticIp" checked> Dùng IP Tĩnh (Manual)</label>
+    <label class="sw"><input type="checkbox" id="chkStaticIp"> Dùng IP Tĩnh (Manual)</label>
     <input type="text" id="netIp" value="192.168.1.232" placeholder="IP (VD: 192.168.1.232)">
-    <input type="text" id="netGw" value="192.168.1.241" placeholder="Gateway (VD: 192.168.1.241)">
+    <input type="text" id="netGw" value="192.168.1.1" placeholder="Gateway (VD: 192.168.1.1)">
   </div>
   <div class="row">
     <input type="text" id="netMask" value="255.255.255.0" placeholder="Subnet (255.255.255.0)">
     <input type="text" id="netDns1" value="8.8.8.8" placeholder="DNS 1 (8.8.8.8)">
     <input type="text" id="netDns2" value="8.8.4.4" placeholder="DNS 2 (8.8.4.4)">
     <button class="btn-ok" onclick="saveNetCfg()">💾 Lưu IP &amp; Khởi động lại</button>
+    <button class="btn-pri" onclick="sendCmd({cmd:'speak_ip'})">🔊 Đọc IP qua loa</button>
   </div>
 </div>
 

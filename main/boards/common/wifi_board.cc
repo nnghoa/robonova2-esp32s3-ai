@@ -30,16 +30,21 @@ void ApplyStaNetworkConfig(bool dns_only = false) {
     }
 
     Settings netcfg("netcfg", false);
-#if CONFIG_ESPTOOLPY_FLASHSIZE_4MB
-    int default_static = 0;  // ESP32-S3 SuperMini 4MB: mặc định DHCP dùng mọi Wi-Fi (đổi IP tĩnh được trên Web :8080)
-#else
-    int default_static = 1;
-#endif
+    // Mặc định dùng DHCP tự động cho cả bản 16MB và 4MB để cắm bất kỳ mạng Wi-Fi / 4G Hotspot nào cũng ra Internet ngay
+    // (Ai cần cố định IP nội bộ vẫn có thể bật IP Tĩnh trực tiếp trên trang Web :8080)
+    int default_static = 0;
     int use_static = netcfg.GetInt("use_static", default_static);
     if (use_static == 0) {
         if (!dns_only) {
             esp_netif_dhcpc_start(sta_netif);
             ESP_LOGI(TAG, "Network mode: DHCP client enabled");
+        } else {
+            // Bổ sung DNS dự phòng 8.8.8.8 sau khi nhận DHCP phòng trường hợp DNS của modem Wi-Fi bị treo
+            esp_netif_dns_info_t dns_backup = {};
+            dns_backup.ip.type = ESP_IPADDR_TYPE_V4;
+            if (esp_netif_str_to_ip4("8.8.8.8", &dns_backup.ip.u_addr.ip4) == ESP_OK) {
+                ESP_ERROR_CHECK_WITHOUT_ABORT(esp_netif_set_dns_info(sta_netif, ESP_NETIF_DNS_BACKUP, &dns_backup));
+            }
         }
         return;
     }
