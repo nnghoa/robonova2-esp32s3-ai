@@ -183,9 +183,9 @@ bool CustomWakeWord::Initialize(AudioCodec* codec, srmodel_list_t* models_list) 
         }
     }
 
-    // Sensitive threshold (0.10) without AFE/AGC clipping distortion
-    if (threshold_ > 0.10f) {
-        threshold_ = 0.10f;
+    // Sensitive threshold (0.08) now that 2-stage 145Hz HPF eliminates servo hum & DC clipping
+    if (threshold_ > 0.08f) {
+        threshold_ = 0.08f;
     }
 
     multinet_ = esp_mn_handle_from_name(mn_name_);
@@ -361,6 +361,10 @@ void CustomWakeWord::AudioDetectionTask() {
                          threshold_, mn_result->command_id[0], mn_result->string, mn_result->prob[0]);
 #ifdef CONFIG_BOARD_TYPE_DB_ROBONOVA2_S3
                 XhS3eVoiceDiag::GetInstance().RecordWakeTimeout(mn_result->string, mn_result->prob[0]);
+#endif
+            } else {
+#ifdef CONFIG_BOARD_TYPE_DB_ROBONOVA2_S3
+                XhS3eVoiceDiag::GetInstance().RecordWakeTimeout("<speech_no_match>", 0.0f);
 #endif
             }
             multinet_->clean(multinet_model_data_);

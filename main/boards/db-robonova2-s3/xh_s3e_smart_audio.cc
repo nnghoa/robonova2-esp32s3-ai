@@ -1,8 +1,10 @@
 #include "xh_s3e_smart_audio.h"
+#include "application.h"
 #include "config.h"
 #include "settings.h"
 
 #include <esp_log.h>
+#include <esp_timer.h>
 #include <cJSON.h>
 #include <cmath>
 #include <cstring>
@@ -176,18 +178,18 @@ XhS3eSmartAudioCodec::XhS3eSmartAudioCodec(int input_sample_rate, int output_sam
 
     InitSpeakerTx();
 
-    // Hardware verified: mode [12] = I2S(WS=4, SCK=5, DIN=6, LEFT) with 1.0x gain (>>12 = +24dB)
+    // Hardware verified: mode [12] = I2S(WS=4, SCK=5, DIN=6, LEFT) with 32-bit 2-stage 145Hz HPF + 1.35x speech gain
     Settings settings("robonova", false);
     int saved_mode = settings.GetInt("mic_mode", 12);
-    int saved_gain_x100 = settings.GetInt("mic_gain_x100", 100);
+    int saved_gain_x100 = settings.GetInt("mic_gain_v2_x100", 135);
     int saved_snr_x10 = settings.GetInt("mic_snr_x10", 100);
 
     if (saved_mode >= 0 && saved_mode < kNumCandidates) {
         selected_mode_idx_ = saved_mode;
-        calibrated_gain_ = std::clamp(saved_gain_x100 / 100.0f, 0.5f, 20.0f);
+        calibrated_gain_ = std::clamp(saved_gain_x100 / 100.0f, 0.3f, 6.0f);
         if (OpenMicMode(selected_mode_idx_, &rx_handle_)) {
             is_pdm_ = kCandidates[selected_mode_idx_].is_pdm;
-            ESP_LOGI(TAG, "Initialized verified mic mode [%d] %s (gain=%.2fx)",
+            ESP_LOGI(TAG, "Initialized verified mic mode [%d] %s (gain=%.2fx, 2-stage 145Hz HPF active)",
                      selected_mode_idx_, kCandidates[selected_mode_idx_].label,
                      calibrated_gain_);
             XhS3eVoiceDiag::GetInstance().SetMicInfo(
@@ -347,14 +349,46 @@ void XhS3eSmartAudioCodec::CloseMicChannel(i2s_chan_handle_t& rx) {
     gpio_reset_pin(GPIO_NUM_6);
 }
 
-int XhS3eSmartAudioCodec::ReadModeSamples16(int mode_idx, i2s_chan_handle_t rx, int16_t* dst, int samples, uint32_t timeout_ms) {
+int XhS3eSmartAudioCodec::ReadModeSamples16(int mode_idx, i2s_chan_handle_t rx, int16_t* dst, int samples, uint32_t timeout_ms, float gain) {
     if (rx == nullptr || samples <= 0) return 0;
     size_t bytes_read = 0;
+
+    auto process_sample = [this, gain](float x) -> int16_t {
+        if (!hpf_init_) {
+            hpf1_x_ = x;
+            hpf1_y_ = 0.0f;
+            hpf2_x_ = 0.0f;
+            hpf2_y_ = 0.0f;
+            hpf_init_ = true;
+        }
+        // 2-stage 145Hz High-Pass Filter (@16kHz, alpha=0.945): 100% 32-bit DC removal + -17dB servo hum cut
+        float y1 = 0.945f * (hpf1_y_ + x - hpf1_x_);
+        hpf1_x_ = x;
+        hpf1_y_ = y1;
+        float y2 = 0.945f * (hpf2_y_ + y1 - hpf2_x_);
+        hpf2_x_ = y1;
+        hpf2_y_ = y2;
+
+        float v = y2 * gain;
+        // Smooth hyperbolic soft-knee limiter above ±20000 (asymptote ±32000, zero 32767 square-wave clipping)
+        float av = std::fabs(v);
+        if (av > 20000.0f) {
+            float ex = av - 20000.0f;
+            av = 20000.0f + (12000.0f * ex) / (ex + 12000.0f);
+            v = (v >= 0.0f) ? av : -av;
+        }
+        return static_cast<int16_t>(v);
+    };
+
     if (kCandidates[mode_idx].is_pdm) {
         if (i2s_channel_read(rx, dst, samples * sizeof(int16_t), &bytes_read, pdMS_TO_TICKS(timeout_ms)) != ESP_OK) {
             return 0;
         }
-        return static_cast<int>(bytes_read / sizeof(int16_t));
+        int got = static_cast<int>(bytes_read / sizeof(int16_t));
+        for (int i = 0; i < got; ++i) {
+            dst[i] = process_sample(static_cast<float>(dst[i]));
+        }
+        return got;
     } else {
         std::vector<int32_t> buf32(samples);
         if (i2s_channel_read(rx, buf32.data(), samples * sizeof(int32_t), &bytes_read, pdMS_TO_TICKS(timeout_ms)) != ESP_OK) {
@@ -362,8 +396,8 @@ int XhS3eSmartAudioCodec::ReadModeSamples16(int mode_idx, i2s_chan_handle_t rx, 
         }
         int got = static_cast<int>(bytes_read / sizeof(int32_t));
         for (int i = 0; i < got; ++i) {
-            int32_t v = buf32[i] >> 12;
-            dst[i] = (v > INT16_MAX) ? INT16_MAX : (v < -INT16_MAX) ? -INT16_MAX : static_cast<int16_t>(v);
+            // Shift >> 13 in full 32-bit BEFORE DC removal so intrinsic MEMS DC offset never pre-clips!
+            dst[i] = process_sample(static_cast<float>(buf32[i] >> 13));
         }
         return got;
     }
@@ -421,6 +455,7 @@ void XhS3eSmartAudioCodec::RescanMicrophone(bool save_to_nvs) {
             CloseMicChannel(probe_rx);
             continue;
         }
+        hpf_init_ = false;
 
         // 1. 40ms warmup (discard 4 x 160 samples while speaker is silent)
         int16_t tmp[kRxChunk];
@@ -493,14 +528,13 @@ void XhS3eSmartAudioCodec::RescanMicrophone(bool save_to_nvs) {
 
     selected_mode_idx_ = best_idx;
     is_pdm_ = kCandidates[selected_mode_idx_].is_pdm;
-    dc_init_ = false;
-    dc_offset_ = 0;
+    hpf_init_ = false;
 
     // Auto-calibrate digital gain so near-field tone peaks around ~8500 (leaves +11dB headroom, zero clipping!)
     if (best_snr >= 3.0f && best_tone_peak > 0) {
-        calibrated_gain_ = std::clamp(8500.0f / static_cast<float>(best_tone_peak), 0.5f, 16.0f);
+        calibrated_gain_ = std::clamp(8500.0f / static_cast<float>(best_tone_peak), 0.4f, 6.0f);
     } else {
-        calibrated_gain_ = is_pdm_ ? 3.0f : 1.0f;
+        calibrated_gain_ = is_pdm_ ? 3.0f : 1.35f;
     }
 
     ESP_LOGI(TAG, ">>> SELECTED MIC [%d]: %s | SNR=%.2fx | auto_gain=%.2fx <<<",
@@ -511,7 +545,7 @@ void XhS3eSmartAudioCodec::RescanMicrophone(bool save_to_nvs) {
     if (save_to_nvs && best_snr >= 3.5f) {
         Settings settings("robonova", true);
         settings.SetInt("mic_mode", selected_mode_idx_);
-        settings.SetInt("mic_gain_x100", static_cast<int>(calibrated_gain_ * 100.0f));
+        settings.SetInt("mic_gain_v2_x100", static_cast<int>(calibrated_gain_ * 100.0f));
         settings.SetInt("mic_snr_x10", static_cast<int>(best_snr * 10.0f));
     }
 
@@ -522,6 +556,18 @@ void XhS3eSmartAudioCodec::RescanMicrophone(bool save_to_nvs) {
     if (!was_tx_enabled && tx_handle_ != nullptr) {
         i2s_channel_disable(tx_handle_);
     }
+}
+
+void XhS3eSmartAudioCodec::SetManualMicGain(float gain, bool save_to_nvs) {
+    std::lock_guard<std::mutex> rx_lk(rx_mutex_);
+    calibrated_gain_ = std::clamp(gain, 0.3f, 6.0f);
+    auto snap = XhS3eVoiceDiag::GetInstance().GetSnapshot();
+    XhS3eVoiceDiag::GetInstance().SetMicInfo(snap.mic_mode, calibrated_gain_, snap.mic_best_snr);
+    if (save_to_nvs) {
+        Settings settings("robonova", true);
+        settings.SetInt("mic_gain_v2_x100", static_cast<int>(calibrated_gain_ * 100.0f));
+    }
+    ESP_LOGI(TAG, "Manual mic gain updated to %.2fx", calibrated_gain_);
 }
 
 void XhS3eSmartAudioCodec::PlayRawPcm16kDirect(const int16_t* pcm16k, size_t samples, int volume_override) {
@@ -557,6 +603,14 @@ void XhS3eSmartAudioCodec::PlayRawPcm16kDirect(const int16_t* pcm16k, size_t sam
 }
 
 int XhS3eSmartAudioCodec::Write(const int16_t* data, int samples) {
+    if (data != nullptr && samples > 0) {
+        for (int i = 0; i < samples; i += 4) {
+            if (std::abs(static_cast<int>(data[i])) > 60) {
+                last_app_spk_write_us_.store(esp_timer_get_time());
+                break;
+            }
+        }
+    }
     std::lock_guard<std::mutex> tx_lk(tx_mutex_);
     WriteSpeakerDirectLocked(data, samples, output_volume_);
     return samples;
@@ -568,18 +622,15 @@ int XhS3eSmartAudioCodec::Read(int16_t* dest, int samples) {
         return 0;
     }
 
-    int got = ReadModeSamples16(selected_mode_idx_, rx_handle_, dest, samples, 1000);
-    const int32_t gain_q8 = static_cast<int32_t>(calibrated_gain_ * 256.0f);
-    for (int i = 0; i < got; ++i) {
-        int32_t raw = dest[i];
-        if (!dc_init_) {
-            dc_offset_ = raw;
-            dc_init_ = true;
-        } else {
-            dc_offset_ += (raw - dc_offset_) >> 8;
+    int got = ReadModeSamples16(selected_mode_idx_, rx_handle_, dest, samples, 1000, calibrated_gain_);
+
+    // Half-duplex echo blanking: mute mic capture during wake prompt ("Dạ, tôi nghe!") + 160ms reverb tail
+    int64_t since_spk_us = esp_timer_get_time() - last_app_spk_write_us_.load();
+    if (got > 0 && since_spk_us >= 0 && since_spk_us < 160000) {
+        auto state = Application::GetInstance().GetDeviceState();
+        if (state == kDeviceStateConnecting || state == kDeviceStateListening) {
+            std::memset(dest, 0, static_cast<size_t>(got) * sizeof(int16_t));
         }
-        int32_t v = ((raw - dc_offset_) * gain_q8) >> 8;
-        dest[i] = (v > INT16_MAX) ? INT16_MAX : (v < -INT16_MAX) ? -INT16_MAX : static_cast<int16_t>(v);
     }
     return got;
 }

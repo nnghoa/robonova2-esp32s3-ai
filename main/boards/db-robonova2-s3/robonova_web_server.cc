@@ -571,6 +571,14 @@ std::string RobonovaWebServer::ProcessJsonCommand(const char* json_str, size_t l
             sc->RescanMicrophone(true);
         }
         return XhS3eVoiceDiag::GetInstance().GetMicScanReportJson();
+    } else if (cmd == "set_mic_gain") {
+        if (cJSON* g_item = cJSON_GetObjectItem(root, "gain"); cJSON_IsNumber(g_item)) {
+            if (auto* sc = dynamic_cast<XhS3eSmartAudioCodec*>(Board::GetInstance().GetAudioCodec())) {
+                sc->SetManualMicGain(static_cast<float>(g_item->valuedouble), true);
+            }
+        }
+        cJSON_Delete(root);
+        return ctrl.BuildStatusJson();
     } else if (cmd == "wake_chat") {
         cJSON_Delete(root);
         Application::GetInstance().ToggleChatState();

@@ -62,6 +62,9 @@ public:
     // Re-runs the 24-mode acoustic loopback scan (onboard speaker -> onboard mic)
     void RescanMicrophone(bool save_to_nvs = true);
 
+    // Manually adjusts post-HPF digital mic gain (0.3x .. 6.0x)
+    void SetManualMicGain(float gain, bool save_to_nvs = true);
+
     // Plays raw 16kHz signed 16-bit mono PCM directly out the speaker without changing Application state
     void PlayRawPcm16kDirect(const int16_t* pcm16k, size_t samples, int volume_override = 85);
 
@@ -79,13 +82,17 @@ private:
 
     int selected_mode_idx_ = -1;
     bool is_pdm_ = false;
-    float calibrated_gain_ = 1.0f;
-    int32_t dc_offset_ = 0;
-    bool dc_init_ = false;
+    float calibrated_gain_ = 1.35f;
+    bool hpf_init_ = false;
+    float hpf1_x_ = 0.0f;
+    float hpf1_y_ = 0.0f;
+    float hpf2_x_ = 0.0f;
+    float hpf2_y_ = 0.0f;
+    std::atomic<int64_t> last_app_spk_write_us_{0};
 
     void InitSpeakerTx();
     bool OpenMicMode(int mode_idx, i2s_chan_handle_t* out_rx);
     void CloseMicChannel(i2s_chan_handle_t& rx);
-    int ReadModeSamples16(int mode_idx, i2s_chan_handle_t rx, int16_t* dst, int samples, uint32_t timeout_ms);
+    int ReadModeSamples16(int mode_idx, i2s_chan_handle_t rx, int16_t* dst, int samples, uint32_t timeout_ms, float gain = 1.0f);
     void WriteSpeakerDirectLocked(const int16_t* data24k, int samples, int vol_pct);
 };

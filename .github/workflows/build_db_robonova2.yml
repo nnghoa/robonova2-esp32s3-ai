@@ -28,9 +28,10 @@ jobs:
           source $IDF_PATH/export.sh
           python scripts/release.py db-robonova2-s3 --name db-robonova2-s3-mini-4m 2>&1 | tee build_s3mini_4m.log
           grep -E "FLASHSIZE|SPIRAM_MODE|WAKE_WORD|SR_MN|SR_WN" sdkconfig || true
-          cp build/merged-binary.bin build/firmware_s3_supermini_4m_robonova2_v2.5.1_0x0.bin
-          cp build/xiaozhi_vn.bin build/app_only_s3_supermini_4m_v2.5.1_0x10000.bin
-          ls -lh build/firmware_s3_supermini_4m_robonova2_v2.5.1_0x0.bin build/app_only_s3_supermini_4m_v2.5.1_0x10000.bin releases/
+          cp build/merged-binary.bin build/firmware_s3_supermini_4m_robonova2_v2.5.2_0x0.bin
+          cp build/xiaozhi_vn.bin build/app_only_s3_supermini_4m_v2.5.2_0x10000.bin
+          cp build/generated_assets.bin build/assets_s3_supermini_4m_v2.5.2.bin
+          ls -lh build/*.bin releases/
 
       - name: Upload Build Log on Failure
         if: failure()
@@ -48,8 +49,9 @@ jobs:
         with:
           name: bins-s3mini-4m
           path: |
-            build/firmware_s3_supermini_4m_robonova2_v2.5.1_0x0.bin
-            build/app_only_s3_supermini_4m_v2.5.1_0x10000.bin
+            build/firmware_s3_supermini_4m_robonova2_v2.5.2_0x0.bin
+            build/app_only_s3_supermini_4m_v2.5.2_0x10000.bin
+            build/assets_s3_supermini_4m_v2.5.2.bin
           if-no-files-found: error
 
   build-xh-s3e-16m:
@@ -69,9 +71,10 @@ jobs:
           source $IDF_PATH/export.sh
           python scripts/release.py db-robonova2-s3 --name db-robonova2-s3 2>&1 | tee build_xh_s3e_16m.log
           grep -E "FLASHSIZE|SPIRAM_MODE|WAKE_WORD|SR_MN|SR_WN" sdkconfig || true
-          cp build/merged-binary.bin build/firmware_xh_s3e_robonova2_v2.5.1_0x0.bin
-          cp build/xiaozhi_vn.bin build/app_only_xh_s3e_v2.5.1_0x20000.bin
-          ls -lh build/firmware_xh_s3e_robonova2_v2.5.1_0x0.bin build/app_only_xh_s3e_v2.5.1_0x20000.bin releases/
+          cp build/merged-binary.bin build/firmware_xh_s3e_robonova2_v2.5.2_0x0.bin
+          cp build/xiaozhi_vn.bin build/app_only_xh_s3e_v2.5.2_0x20000.bin
+          cp build/generated_assets.bin build/assets_xh_s3e_v2.5.2.bin
+          ls -lh build/*.bin releases/
 
       - name: Upload Build Log on Failure
         if: failure()
@@ -89,12 +92,13 @@ jobs:
         with:
           name: bins-xh-s3e-16m
           path: |
-            build/firmware_xh_s3e_robonova2_v2.5.1_0x0.bin
-            build/app_only_xh_s3e_v2.5.1_0x20000.bin
+            build/firmware_xh_s3e_robonova2_v2.5.2_0x0.bin
+            build/app_only_xh_s3e_v2.5.2_0x20000.bin
+            build/assets_xh_s3e_v2.5.2.bin
           if-no-files-found: error
 
   publish-release:
-    name: Publish GitHub Release v2.5.1 (4MB + 16MB)
+    name: Publish GitHub Release v2.5.2 (4MB + 16MB)
     needs: [build-s3mini-4m, build-xh-s3e-16m]
     runs-on: ubuntu-latest
     steps:
@@ -107,24 +111,17 @@ jobs:
       - name: List Release Binaries
         run: ls -lh dist/
 
-      - name: Publish Release v2.5.1-voice-headless
+      - name: Publish Release v2.5.2-voice-headless
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.5.1-voice-headless
-          name: "Robonova2 ESP32-S3 v2.5.1 (Headless Voice Status + Activation Code + IP Reader)"
+          tag_name: v2.5.2-voice-headless
+          name: "Robonova2 ESP32-S3 v2.5.2 (Servo Hum Filter + Anti-Clip Mic + 'Dạ tôi nghe' Wake Reply)"
           body: |
-            Firmware AI Tiếng Việt **v2.5.1 (Headless Voice Mode - Không cần màn hình LCD/OLED)** cho Robonova2:
-            - **Đọc toàn bộ trạng thái kết nối bằng giọng nói Tiếng Việt qua loa**:
-              1. Đang quét/kết nối Wi-Fi -> *"Đang kết nối Wi-Fi"*
-              2. Đã vào Wi-Fi -> *"Đã kết nối Wi-Fi"*
-              3. Chế độ phát Wi-Fi cấu hình (`TienHuyIoT-xxxx`) -> Đọc hướng dẫn kết nối Wi-Fi & tự nhắc lại mỗi 35 giây
-              4. Mã kích hoạt 6 số Xiaozhi -> Đọc hướng dẫn + **6 chữ số kích hoạt** & tự động đọc lặp lại mỗi ~15–20 giây cho tới khi kích hoạt xong
-              5. Đã kết nối máy chủ Xiaozhi -> *"Đã kết nối máy chủ, sẵn sàng"*
-              6. Mất mạng / lỗi máy chủ -> *"Lỗi kết nối máy chủ, vui lòng kiểm tra mạng"*
-              7. **Nhấn đúp nút `BOOT` (`GPIO 0`)** (hoặc gửi `{"cmd":"speak_ip"}` trên Web `:8080`) -> Đọc to địa chỉ IP hiện tại từng số qua loa (*"Địa chỉ IP là 1 9 2 chấm 1 6 8..."*)
-            - Bao gồm đủ 2 bản phần cứng:
-              - **ESP32-S3 SuperMini (4MB Flash / 2MB Quad PSRAM)**: `firmware_s3_supermini_4m_robonova2_v2.5.1_0x0.bin` (nạp tại `0x00000`)
-              - **SparkleIoT XH-S3E-AI / N16R8 (16MB Flash / 8MB Octal PSRAM)**: `firmware_xh_s3e_robonova2_v2.5.1_0x0.bin` (nạp tại `0x00000`)
+            Firmware AI Tiếng Việt **v2.5.2 (Headless Voice + Servo Hum Filter + Wake Voice Reply)** cho Robonova2:
+            - **Lọc sạch tiếng ù 16 Servo & chống vỡ đỉnh Mic (`32767`)**: Bộ lọc thông cao 2 tầng `145 Hz` trên mẫu `32-bit` (trước khi nén `16-bit`) + Soft-Knee Limiter + Chặn tự vọng loa (Half-Duplex Echo Blanking).
+            - **Phản hồi giọng nói ngay khi gọi `"Hi Mina"` / `"Hi, ESP"`**: Loa thưa rõ ***"Dạ, tôi nghe!"*** tức thì khi bắt trúng từ khóa đánh thức.
+            - **Đọc toàn bộ trạng thái Wi-Fi, mã kích hoạt 6 số Xiaozhi (tự nhắc lại mỗi ~15–20s), kết nối máy chủ, và nhấn đúp `BOOT` đọc địa chỉ IP**.
+            - Mặc định **DHCP tự động + DNS dự phòng `8.8.8.8`** trên cả 2 bản `16MB` và `4MB`.
           files: dist/*.bin
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
